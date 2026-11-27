@@ -29,11 +29,17 @@ calls in the browser). For a fresh session: read this first.
 | 🐭 mouse | mouse1, mouse2 | Carrington caller | Fork-H (+ FORT-A v1.2 ref) |
 | 🐭 mouse | **mousemut1** (CG_MG_KO mutant) | Carrington caller | Fork-H (+ FORT-A v1.2 ref) |
 | 💃 human | human1, human2 | HeLa caller | FORT-A v1.2 |
+| 💃 human | **humanrad1, humanrad2** (shNT/shRAD52, DNAscent 4.2.1 R10, T2T; blinded, 1,105 per condition) | FORT-A v1.2 | FORT-H (forth_scratch) — `make_human_rad52_batches.py`; pulled to `labels/reviewed/human_rad52` |
 | 🦒 arablong (>200 kb) | arablong1 | human trusted labels | FORT-A v1.2 (tiled) |
 
 ## Pull decisions (→ label BEDs)   — no DB credentials needed
-REST query against Firestore, filter by annotator, keep non-reject `forks`/`origins` (+ `origins` when
-`ori_edited`). Pattern used throughout (see also `review/pull_decisions.py` for the admin-SDK version):
+**Canonical full pull:** `python FORT-A/review/pull_all_by_dataset.py` → writes
+`FORT-A/labels/reviewed/<dataset>/{left_fork,right_fork,origin}.bed` (dataset-separated, provenance
+columns) + `MANIFEST.tsv` (per-annotator counts) + `PULL_LOG.md` (dated log). See
+`FORT-A/labels/reviewed/README.md`. Idempotent — rerun any time to refresh.
+
+Underlying pattern (REST query against Firestore, filter by annotator, keep non-reject `forks`/`origins`
+(+ `origins` when `ori_edited`); see also `review/pull_decisions.py` for the admin-SDK version):
 ```python
 import json, urllib.request
 KEY="AIzaSyD1BiwAyPQhP1vn5MXUfafas2-oJK3MY5s"
@@ -90,9 +96,14 @@ key `('T',strand,'T')` and writes `>readID contig start end fwd|rev` + `refpos�
 - modkit `extract` dumps per-read full-length calls (huge); use `modkit pileup` or pysam for targeted work.
 
 ## Current status / TODO
-- mouse1/mouse2: 1,202 reviewed (957 curated events, pulled to `FORT-A/mouse/labels/`).
-- mousemut1: 1,599 reads; rebuilt 2026-10 to match mouse1/2 (Carrington ref + Fork-H editable +
-  FORT-A v1.2 ref). Any annotations made against the old single-track (FORT-M) build should be
-  re-checked, since the editable track changed from FORT-M to Fork-H.
-- arablong1: 431 reads, ~30% reviewed last pull.
-- human1/human2, annotator1–8: see assignments.json for sizes.
+Last full pull (`pull_all_by_dataset.py`): **7,170 decisions** across 13 annotators / 5 datasets →
+`FORT-A/labels/reviewed/`. Per-annotator counts in `labels/reviewed/MANIFEST.tsv`.
+- arabidopsis (annotator1–8): 4,450 reviewed → 5,923 LF / 6,249 RF / 2,127 ORI. **Static** since
+  the 2026-09-22 pull (no new short-read annotation).
+- arablong1: **431 reads, all reviewed** (44 accept / 349 modify / 38 reject) → used for the
+  v1.2-vs-Nerea long-read benchmark. orc1b2 (319) + WT (112); no orc1a2.
+- mouse1/mouse2: 2,223 reviewed → 574 LF / 650 RF / 348 ORI (grew since the 2026-10-05 `cloud_*` pull).
+- mousemut1: 65 reviewed so far → 28 LF / 30 RF / 12 ORI (newly pulled). 1,599 reads total; rebuilt
+  2026-10 to match mouse1/2 (Carrington ref + Fork-H editable + FORT-A v1.2 ref). Annotations against
+  the old single-track (FORT-M) build should be re-checked (editable track changed FORT-M → Fork-H).
+- human1/human2: only 1 decision so far; see assignments.json for assigned sizes.
