@@ -29,7 +29,7 @@ calls in the browser). For a fresh session: read this first.
 | 🐭 mouse | mouse1, mouse2 | Carrington caller | Fork-H (+ FORT-A v1.2 ref) |
 | 🐭 mouse | **mousemut1** (CG_MG_KO mutant) | Carrington caller | Fork-H (+ FORT-A v1.2 ref) |
 | 💃 human | human1, human2 | HeLa caller | FORT-A v1.2 |
-| 💃 human | **humanrad1, humanrad2** (shNT/shRAD52, DNAscent 4.2.1 R10, T2T; blinded, 1,105 per condition) | FORT-A v1.2 | FORT-H (forth_scratch) — `make_human_rad52_batches.py`; pulled to `labels/reviewed/human_rad52` |
+| 💃 human | **human_IBIS1, human_IBIS2** (IBiS Seville shNT/shRAD52, DNAscent 4.2.1 R10, T2T; blinded; all nascent reads: 4,289 shNT + 1,105 shRAD52; were `humanrad1/2`, 1 test decision under `humanrad1`) | Carrington caller (shNT runs only; shRAD52 = not available) + FORT-A v1.2 panel | FORT-H (forth_scratch) — `make_human_rad52_batches.py`; pulled to `labels/reviewed/human_ibis` |
 | 🦒 arablong (>200 kb) | arablong1 | human trusted labels | FORT-A v1.2 (tiled) |
 
 ## Pull decisions (→ label BEDs)   — no DB credentials needed
