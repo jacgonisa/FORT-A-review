@@ -30,7 +30,7 @@
   #accept{border-color:#2ca02c;color:#1a6e1a}#modify{border-color:#b8860b;color:#8a6400}
   #reject{border-color:#d62728;color:#a11}
   #newLF{border-color:#1f77b4;color:#1f77b4}#newRF{border-color:#d62728;color:#d62728}
-  #newORI{border-color:#2ca02c;color:#1a6e1a}
+  #newORI{border-color:#2ca02c;color:#1a6e1a}#newPAU{border-color:#8a2be2;color:#8a2be2}
   #dl{margin-left:auto;border-color:#333}#logout{border-color:#999;color:#666}
   .tag{padding:2px 8px;border-radius:10px;font-size:12px}
   .a{background:#d9f2d9}.m{background:#faf0d0}.r{background:#f7d9d9}.p{background:#eee}
@@ -60,9 +60,6 @@
     <button class="dscard" data-ds="arablong">
       <div style="font-size:52px;line-height:1">🦒</div><div style="margin-top:6px;font-weight:600">Long reads</div>
       <div style="font-size:11px;color:#888">Arabidopsis &gt;200 kb · FORT-A tiled + human ref</div></button>
-    <button class="dscard" data-ds="pause">
-      <div style="font-size:52px;line-height:1">⏸️</div><div style="margin-top:6px;font-weight:600">Pauses</div>
-      <div style="font-size:11px;color:#888">IBiS human · DNAscent stalls</div></button>
   </div>
 </div></div>
 
@@ -99,11 +96,10 @@
   <button id="next">Next read ▶</button>
   <span style="color:#888;font-size:12px">| add:</span>
   <button id="newLF">＋LF</button><button id="newRF">＋RF</button>
-  <button id="newORI">＋origin</button><button id="rmLast">－remove last fork</button>
+  <button id="newORI">＋origin</button><button id="newPAU" title="add a fork pause, then drag it into place">＋pause (p)</button><button id="rmLast">－remove last fork</button>
   <button id="mergeT" title="merge same-class forks/origins that touch — fixes over-segmented tracts">⤨ merge touching</button>
-  <button id="newPause" style="display:none;border-color:#8a2be2;color:#8a2be2">＋pause</button>
 </div>
-<div style="font-size:11px;color:#888;margin:-2px 0 2px">tip: drag a fork/origin edge to adjust its boundary · ⤨ merges touching same-class tracts</div>
+<div style="font-size:11px;color:#888;margin:-2px 0 2px">tip: drag a fork/origin/pause to move it, or its edge to adjust the boundary · ⤨ merges touching same-class tracts</div>
 <div id="feats" style="font-size:12px;margin:2px 0"></div>
 <div id="legend">
   <span><b>top human:</b></span>
@@ -116,7 +112,8 @@
         <span class="sw" style="border-top-color:#d62728;border-top-style:dotted"></span>AI proposal (editable)</span>
   <span><span class="sw" style="border-top-color:#1f77b4;border-top-style:solid"></span>human fork (editable)</span>
   <span><span class="sw" style="border-top-color:#555;border-top-style:dashed"></span>orphan</span>
-  <span style="color:#c00">✕ = remove any fork/origin</span>
+  <span><span class="box2" style="background:#8a2be2;border:1.5px solid #8a2be2"></span><span style="color:#8a2be2">▼</span> pause (drag/＋)</span>
+  <span style="color:#c00">✕ = remove any fork/origin/pause</span>
 </div>
 <div id="plotH" style="width:100%;height:22vh"></div>
 <div id="plotA" style="width:100%;height:30vh"></div>
@@ -126,7 +123,7 @@
 </div>
 
 <script>
-const COL={1:"#1f77b4",2:"#d62728"}, ORI="#2ca02c";
+const COL={1:"#1f77b4",2:"#d62728"}, ORI="#2ca02c", PAU="#8a2be2";
 // genomic region of a read (TAIR-coords, Mb) — shown as a badge for context
 const CEN={Chr1:[14.853761,17.129892],Chr2:[9.388656,11.655818],Chr3:[13.593457,15.740665],
            Chr4:[8.384369,11.037620],Chr5:[12.371485,15.175824]};
@@ -142,7 +139,7 @@ function readRegion(ch,midMb){
 }
 let ASSIGN=null, ANNOT=null, TOTAL=0, gi=0, curBatch=-1; const SIZE=50;
 let DATA=null, dec={}, bound=false;
-let cur={forks:[],aiIdx:[],orig:[],match:[],origins:[],oriIdx:[],oriEdited:false};
+let cur={forks:[],aiIdx:[],orig:[],match:[],origins:[],oriIdx:[],oriEdited:false,pauses:[],pauIdx:[]};
 
 // ---- firebase (optional central storage) ----
 let db=null, CLOUD=false;
@@ -199,7 +196,7 @@ document.querySelectorAll(".dscard").forEach(c=>c.onclick=()=>{
   DATASET=c.dataset.ds;
   document.getElementById("chooser").style.display="none";
   document.getElementById("login").style.display="flex";
-  document.getElementById("loginTitle").textContent=DATASET==="mouse"?"Fork-H review (mouse) 🐭":(DATASET==="human"?"FORT review (human) 💃":(DATASET==="arablong"?"FORT-A long-read review (>200 kb) 🦒":(DATASET==="pause"?"Pause review (IBiS human) ⏸️":"FORT-A review (Arabidopsis) 🍃")));
+  document.getElementById("loginTitle").textContent=DATASET==="mouse"?"Fork-H review (mouse) 🐭":(DATASET==="human"?"FORT review (human) 💃":(DATASET==="arablong"?"FORT-A long-read review (>200 kb) 🦒":"FORT-A review (Arabidopsis) 🍃"));
   showProgress();
 });
 document.getElementById("backChooser").onclick=e=>{e.preventDefault();
@@ -214,10 +211,6 @@ function tryLogin(){
   document.getElementById("login").style.display="none";
   document.getElementById("app").style.display="block";
   document.getElementById("who").textContent=`${ANNOT} · ${TOTAL} reads`;
-  if(DATASET==="pause"){
-    ["newLF","newRF","newORI","rmLast","mergeT"].forEach(id=>document.getElementById(id).style.display="none");
-    document.getElementById("newPause").style.display="";
-  }
   start();
 }
 document.getElementById("go").onclick=tryLogin;
@@ -232,7 +225,7 @@ function saveDecision(rid){
   saveLocal();
   if(!db) return;
   const v=dec[rid];
-  const nfeat=(v.forks?v.forks.length:0)+(v.pauses?v.pauses.length:0)+((v.ori_edited&&v.origins&&!v.pauses)?v.origins.length:0);
+  const nfeat=(v.forks?v.forks.length:0)+((v.ori_edited&&v.origins)?v.origins.length:0)+(v.pauses?v.pauses.length:0);
   db.collection("decisions").doc(`${ANNOT}__${rid}`)
     .set({...v,batchKey:`${ANNOT}_${curBatch}`,batch:curBatch,nfeat,ver:2,ts:Date.now()})
     .catch(e=>console.warn("cloud save failed",e));
@@ -266,12 +259,16 @@ async function jumpNext(){
   let g=gi;
   while(g<TOTAL-1){
     g++; await ensureBatch(Math.floor(g/SIZE));
-    if(!dec[DATA.reads[g-curBatch*SIZE].read_id]){ await goto(g); return; }
+    const r=DATA.reads[g-curBatch*SIZE], d=dec[r.read_id];
+    if(!d||needsPause(r,d)){ await goto(g); return; }
   }
   await goto(g);
 }
 document.getElementById("jumpNext").onclick=jumpNext;
 document.getElementById("jbGo").onclick=async()=>{const b=parseInt(document.getElementById("jb").value)-1; if(b>=0) await goto(b*SIZE);};
+
+// decided before pauses existed, and this read has detected pauses -> worth a second look
+const needsPause=(r,d)=>!!(d&&!d.pauses&&r.pauses&&r.pauses.length);
 
 // ---- drawing ----
 const read=()=>DATA.reads[gi-curBatch*SIZE];
@@ -283,20 +280,17 @@ function band(shapes,x0,x1,col,editable,dash){
     fillcolor:col,opacity:0.17,line:{width:lw,color:col,dash:dash||"solid"}});
 }
 const sigTrace=r=>({x:r.x,y:r.signal,mode:"lines",line:{color:"#000",width:1,shape:"hv"}});
+// pauses: narrow purple band + ▼ on top, drawn last so they stay visible and grabbable over forks
+function pauseBand(shapes,p){
+  shapes.push({type:"rect",xref:"x",yref:"paper",x0:kb(p.start),x1:kb(p.end),y0:0,y1:1,
+    fillcolor:PAU,opacity:0.38,line:{width:2,color:PAU}});
+}
+const pauseMarks=ps=>({x:ps.map(p=>kb((p.start+p.end)/2)),y:ps.map(()=>ymax*0.95),mode:"markers",
+  marker:{symbol:"triangle-down",size:12,color:PAU},hoverinfo:"skip"});
 let xr=[0,1], ymax=1;
 
 function renderHuman(){
   const r=read(),hs=[];
-  if(r.dataset==="pause"){                         // reference: fork context + detected pause sites (purple)
-    (r.ref_forks||[]).forEach(f=>band(hs,f.start,f.end,COL[clsOf(f.kind)],false));
-    (r.pauses||[]).forEach(p=>hs.push({type:"line",xref:"x",yref:"paper",x0:kb(p.site),x1:kb(p.site),
-      y0:0,y1:1,line:{color:"#8a2be2",width:2}}));
-    Plotly.react("plotH",[sigTrace(r)],{margin:{t:20,r:8,b:8,l:44},
-      yaxis:{range:[0,ymax],title:"BrdU"},xaxis:{range:xr,showticklabels:false},shapes:hs,
-      showlegend:false,title:{text:`DETECTED PAUSES (reference) — ${(r.pauses||[]).length} pause / ${(r.ref_forks||[]).length} fork`,
-        font:{size:12},x:0.01,xanchor:"left"}},{staticPlot:true,displayModeBar:false});
-    return;
-  }
   // mouse reads carry a Carrington reference (forks+origins); Arabidopsis uses r.origins + human_forks;
   // human reads carry r.human_ref (current caller annotation) as the reference track.
   const isMouse=!!r.carrington;
@@ -306,32 +300,31 @@ function renderHuman(){
   const refForks = useRef ? r.human_ref.forks : (isMouse ? r.carrington.forks : r.human_forks);
   refOri.forEach(o=>band(hs,o.start,o.end,ORI,false));
   refForks.forEach(f=>band(hs,f.start,f.end,COL[clsOf(f.kind)],false));
-  const title = useRef
+  const refPau=r.pauses||[]; refPau.forEach(p=>pauseBand(hs,p));
+  const title = (useRef
       ? `${isArabLong?(r.human_ref.origins.length+r.human_ref.forks.length?"HUMAN annotation":"NO human annotation"):(r.ref_label||"CURRENT CALLER")} (reference) — ${r.human_ref.origins.length} ori / ${r.human_ref.forks.length} fork`
       : (isMouse
       ? `CARRINGTON (reference) — ${r.carrington.origins.length} ori / ${r.carrington.forks.length} fork`
       : (r.reassess
           ? `AI-PROPOSED — ${r.origins.length} ori (model predictions — confirm/reject below)`
-          : `HUMAN — ${r.origins.length} ori / ${r.human_forks.length} fork`));
-  Plotly.react("plotH",[sigTrace(r)],{margin:{t:20,r:8,b:8,l:44},
+          : `HUMAN — ${r.origins.length} ori / ${r.human_forks.length} fork`)))
+      +(r.pauses?` / ${refPau.length} detected pause${refPau.length===1?"":"s"}`:"");
+  Plotly.react("plotH",[sigTrace(r),pauseMarks(refPau)],{margin:{t:20,r:8,b:8,l:44},
     yaxis:{range:[0,ymax],title:"BrdU"},xaxis:{range:xr,showticklabels:false},shapes:hs,
     showlegend:false,title:{text:title,font:{size:12},x:0.01,xanchor:"left"}},
     {staticPlot:true,displayModeBar:false});
 }
 function renderAI(){
-  const r=read(),as=[]; cur.aiIdx=[]; cur.oriIdx=[];
-  const pause=r.dataset==="pause", ocol=pause?"#8a2be2":ORI;
-  if(pause)(r.ref_forks||[]).forEach(f=>band(as,f.start,f.end,COL[clsOf(f.kind)],false));  // fork context (read-only)
-  cur.origins.forEach(o=>{cur.oriIdx.push(as.length);band(as,o.start,o.end,ocol,true,"solid");});
+  const r=read(),as=[]; cur.aiIdx=[]; cur.oriIdx=[]; cur.pauIdx=[];
+  cur.origins.forEach(o=>{cur.oriIdx.push(as.length);band(as,o.start,o.end,ORI,true,"solid");});
   cur.forks.forEach(f=>{cur.aiIdx.push(as.length);
     band(as,f.start,f.end,COL[f.cls],true,f.human?"solid":(f.orphan?"dashdot":"dot"));});
-  const titleText=pause
-    ? `PAUSES — ✎ EDIT here · ${cur.origins.length} pause${cur.origins.length===1?"":"s"} (drag / ＋pause / ✕)`
-    : `${r.ai_label?r.ai_label:r.dataset==="human"?"FORT-A v1.2":(r.dataset==="arablong"?"FORT-A v1.2 (tiled)":(r.carrington?"FORK-H":"AI"))} prediction — ✎ EDIT here · `
-        +`${cur.forks.length} fork${cur.forks.length===1?"":"s"} / ${cur.origins.length} ori (green)`;
-  Plotly.react("plotA",[sigTrace(r)],{margin:{t:20,r:8,b:8,l:44},
+  cur.pauses.forEach(p=>{cur.pauIdx.push(as.length);pauseBand(as,p);});
+  Plotly.react("plotA",[sigTrace(r),pauseMarks(cur.pauses)],{margin:{t:20,r:8,b:8,l:44},
     yaxis:{range:[0,ymax],title:"BrdU"},xaxis:{range:xr,showticklabels:false},shapes:as,
-    showlegend:false,title:{text:titleText,font:{size:12},x:0.01,xanchor:"left"}},
+    showlegend:false,title:{text:`${r.ai_label?r.ai_label:r.dataset==="human"?"FORT-A v1.2":(r.dataset==="arablong"?"FORT-A v1.2 (tiled)":(r.carrington?"FORK-H":"AI"))} prediction — ✎ EDIT here · `
+        +`${cur.forks.length} fork${cur.forks.length===1?"":"s"} / ${cur.origins.length} ori (green) / ${cur.pauses.length} pause${cur.pauses.length===1?"":"s"} (purple)`,
+      font:{size:12},x:0.01,xanchor:"left"}},
     {editable:false,edits:{shapePosition:true},displayModeBar:false});
   if(!bound){bound=true;
     document.getElementById("plotA").on("plotly_relayout",ev=>{
@@ -345,7 +338,15 @@ function renderAI(){
         if(x0!==undefined)cur.forks[k].start=Math.round(Math.min(x0,x1)*1000);
         if(x1!==undefined)cur.forks[k].end  =Math.round(Math.max(x0,x1)*1000);
       });
+      let moved=false;
+      cur.pauIdx.forEach((s,k)=>{
+        const x0=ev[`shapes[${s}].x0`],x1=ev[`shapes[${s}].x1`],p=cur.pauses[k];
+        if(x0===undefined&&x1===undefined) return;
+        const a=x0===undefined?p.start:x0*1000, b=x1===undefined?p.end:x1*1000;
+        p.start=Math.round(Math.min(a,b)); p.end=Math.round(Math.max(a,b)); moved=true;
+      });
       renderChips();
+      if(moved) setTimeout(renderAI,0);          // keep ▼ centred on the moved pause
     });
   }
 }
@@ -389,12 +390,13 @@ function renderChips(){
     x.style.cssText="cursor:pointer;color:#c00"; x.onclick=onDel;
     s.appendChild(x); el.appendChild(s);
   };
-  const pause=read().dataset==="pause";
-  cur.origins.forEach((o,k)=>mk(`${pause?"PAUSE":"ORI"} ${(o.start/1000).toFixed(1)}–${(o.end/1000).toFixed(1)}`,pause?"#8a2be2":ORI,
+  cur.origins.forEach((o,k)=>mk(`ORI ${(o.start/1000).toFixed(1)}–${(o.end/1000).toFixed(1)}`,ORI,
     ()=>{cur.origins.splice(k,1);cur.oriEdited=true;renderAI();renderChips();}));
   cur.forks.forEach((f,k)=>mk(`${f.cls===1?"LF":"RF"} ${(f.start/1000).toFixed(1)}–${(f.end/1000).toFixed(1)}`,
     COL[f.cls],()=>{cur.forks.splice(k,1);renderAI();renderChips();}));
-  if(!cur.origins.length&&!cur.forks.length) el.innerHTML+="<i style='color:#999'>(none)</i>";
+  cur.pauses.forEach((p,k)=>mk(`PAUSE ${((p.start+p.end)/2000).toFixed(1)}`,PAU,
+    ()=>{cur.pauses.splice(k,1);renderAI();renderChips();}));
+  if(!cur.origins.length&&!cur.forks.length&&!cur.pauses.length) el.innerHTML+="<i style='color:#999'>(none)</i>";
 }
 function render(){
   const r=read();
@@ -405,17 +407,6 @@ function render(){
   rb.style.cssText=`padding:2px 9px;border-radius:10px;font-size:12px;font-weight:600;`
     +`color:#fff;background:${REGCOL[reg]||"#999"}`;
   const d=dec[r.read_id];
-  if(r.dataset==="pause"){                         // PAUSE task: reuse the editable origin track as the pause track
-    cur.match=[]; cur.forks=[]; cur.orig=[];
-    cur.origins=(d&&d.pauses)?d.pauses.map(p=>({start:p.start,end:p.end}))
-               :(d&&d.origins)?JSON.parse(JSON.stringify(d.origins))
-               :(r.pauses||[]).map(p=>({start:p.start,end:p.end}));
-    cur.oriEdited=d?!!d.ori_edited:false;
-    renderHuman(); renderAI(); renderProb(); renderChips(); updateStatus();
-    document.getElementById("plotFA").style.display="none";
-    document.getElementById("plotFAP").style.display="none";
-    return;
-  }
   // every fork is editable/removable now: matched-human forks first, then AI proposals
   const dflt=r.ai_forks.map(f=>({cls:f.cls,start:f.start,end:f.end,
                                  orphan:!!f.orphan, human:f.new===false}));
@@ -425,6 +416,7 @@ function render(){
   cur.origins=(d&&d.origins)?JSON.parse(JSON.stringify(d.origins))
              :r.origins.map(o=>({start:o.start,end:o.end}));
   cur.oriEdited=d?!!d.ori_edited:false;
+  cur.pauses=((d&&d.pauses)||r.pauses||[]).map(p=>({start:p.start,end:p.end}));
   renderHuman(); renderAI(); renderProb(); renderChips(); updateStatus();
   const showFA=!!r.forta;
   document.getElementById("plotFA").style.display=showFA?"block":"none";
@@ -438,7 +430,7 @@ function newFork(cls){const c=(xr[0]+xr[1])/2*1000;
 function newOri(){const c=(xr[0]+xr[1])/2*1000;
   cur.origins.push({start:Math.round(c-750),end:Math.round(c+750)});cur.oriEdited=true;renderAI();renderChips();}
 function newPause(){const c=(xr[0]+xr[1])/2*1000;
-  cur.origins.push({start:Math.round(c-500),end:Math.round(c+500)});cur.oriEdited=true;renderAI();renderChips();}
+  cur.pauses.push({start:Math.round(c-500),end:Math.round(c+500)});renderAI();renderChips();}
 function rmLast(){cur.forks.pop();renderAI();renderChips();}
 // merge same-class events (forks by cls, origins) that touch / are within GAP -> one span
 function mergeTouching(){
@@ -465,17 +457,12 @@ function mergeTouching(){
 
 function decide(kind){
   const r=read();
-  if(r.dataset==="pause"){                         // save curated pauses (center = site)
-    const pauses=cur.origins.map(o=>({start:o.start,end:o.end,site:Math.round((o.start+o.end)/2)}));
-    const base={read_id:r.read_id,annotator:ANNOT,chrom:r.chrom,sample:r.sample||"",
-      task:"pause",forks:[],ori_edited:!!cur.oriEdited};
-    if(kind==="reject") dec[r.read_id]={...base,decision:"reject",pauses:[]};
-    else if(kind==="modify") dec[r.read_id]={...base,decision:"modify",pauses};
-    else dec[r.read_id]={...base,decision:"accept",pauses};
-    saveDecision(r.read_id); next(); return;
-  }
   const base={read_id:r.read_id,annotator:ANNOT,chrom:r.chrom,
     origins:cur.origins,ori_edited:!!cur.oriEdited};
+  // `pauses` is written only where pauses were assessed (read ships a pause track, or one was added);
+  // a decision WITHOUT the field means "not assessed", never "no pauses".
+  if(r.pauses||cur.pauses.length||(dec[r.read_id]||{}).pauses)
+    base.pauses=kind==="reject"?[]:cur.pauses.map(p=>({start:p.start,end:p.end,site:Math.round((p.start+p.end)/2)}));
   if(kind==="reject") dec[r.read_id]={...base,decision:"reject",forks:[]};
   else if(kind==="modify") dec[r.read_id]={...base,decision:"modify",forks:cur.forks};
   else dec[r.read_id]={...base,decision:"accept",forks:cur.orig};
@@ -485,7 +472,8 @@ function updateStatus(){
   const r=read(),d=dec[r.read_id];
   const cl=d?({accept:"a",modify:"m",reject:"r"})[d.decision]:"p";
   document.getElementById("status").innerHTML=
-    `read ${gi+1}/${TOTAL} <span class="tag ${cl}">${d?d.decision:"pending"}</span>`;
+    `read ${gi+1}/${TOTAL} <span class="tag ${cl}">${d?d.decision:"pending"}</span>`
+    +(needsPause(r,d)?` <span class="tag" style="background:#eadcf9;color:#6a1bb0">pauses not reviewed yet</span>`:"");
   const c=k=>Object.values(dec).filter(x=>x.decision===k).length;
   document.getElementById("counts").textContent=
     `· ✓${c("accept")} ✎${c("modify")} ✗${c("reject")} this session`;
@@ -494,12 +482,12 @@ async function next(){ if(gi<TOTAL-1) await goto(gi+1); else updateStatus(); }
 async function prev(){ if(gi>0) await goto(gi-1); }
 
 accept.onclick=()=>decide("accept");modify.onclick=()=>decide("modify");reject.onclick=()=>decide("reject");
-newLF.onclick=()=>newFork(1);newRF.onclick=()=>newFork(2);newORI.onclick=newOri;rmLast.onclick=rmLast;
-mergeT.onclick=mergeTouching;document.getElementById("newPause").onclick=newPause;
+newLF.onclick=()=>newFork(1);newRF.onclick=()=>newFork(2);newORI.onclick=newOri;newPAU.onclick=newPause;rmLast.onclick=rmLast;
+mergeT.onclick=mergeTouching;
 document.getElementById("next").onclick=next;document.getElementById("prev").onclick=prev;
 document.onkeydown=e=>{if(document.getElementById("login").style.display==="none"){
   const k=e.key;
-  if(k==="a")decide("accept");else if(k==="m")decide("modify");else if(k==="r")decide("reject");
+  if(k==="a")decide("accept");else if(k==="m")decide("modify");else if(k==="r")decide("reject");else if(k==="p")newPause();
   else if(k==="ArrowRight")next();else if(k==="ArrowLeft")prev();}};
 dl.onclick=()=>{                       // backup: all decisions loaded this session
   const out={annotator:ANNOT,
