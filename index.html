@@ -60,6 +60,9 @@
     <button class="dscard" data-ds="arablong">
       <div style="font-size:52px;line-height:1">🦒</div><div style="margin-top:6px;font-weight:600">Long reads</div>
       <div style="font-size:11px;color:#888">Arabidopsis &gt;200 kb · FORT-A tiled + human ref</div></button>
+    <button class="dscard" data-ds="pause">
+      <div style="font-size:52px;line-height:1">⏸️</div><div style="margin-top:6px;font-weight:600">Pauses</div>
+      <div style="font-size:11px;color:#888">IBiS human · DNAscent stalls</div></button>
   </div>
 </div></div>
 
@@ -98,6 +101,7 @@
   <button id="newLF">＋LF</button><button id="newRF">＋RF</button>
   <button id="newORI">＋origin</button><button id="rmLast">－remove last fork</button>
   <button id="mergeT" title="merge same-class forks/origins that touch — fixes over-segmented tracts">⤨ merge touching</button>
+  <button id="newPause" style="display:none;border-color:#8a2be2;color:#8a2be2">＋pause</button>
 </div>
 <div style="font-size:11px;color:#888;margin:-2px 0 2px">tip: drag a fork/origin edge to adjust its boundary · ⤨ merges touching same-class tracts</div>
 <div id="feats" style="font-size:12px;margin:2px 0"></div>
@@ -195,7 +199,7 @@ document.querySelectorAll(".dscard").forEach(c=>c.onclick=()=>{
   DATASET=c.dataset.ds;
   document.getElementById("chooser").style.display="none";
   document.getElementById("login").style.display="flex";
-  document.getElementById("loginTitle").textContent=DATASET==="mouse"?"Fork-H review (mouse) 🐭":(DATASET==="human"?"FORT review (human) 💃":(DATASET==="arablong"?"FORT-A long-read review (>200 kb) 🦒":"FORT-A review (Arabidopsis) 🍃"));
+  document.getElementById("loginTitle").textContent=DATASET==="mouse"?"Fork-H review (mouse) 🐭":(DATASET==="human"?"FORT review (human) 💃":(DATASET==="arablong"?"FORT-A long-read review (>200 kb) 🦒":(DATASET==="pause"?"Pause review (IBiS human) ⏸️":"FORT-A review (Arabidopsis) 🍃")));
   showProgress();
 });
 document.getElementById("backChooser").onclick=e=>{e.preventDefault();
@@ -210,6 +214,10 @@ function tryLogin(){
   document.getElementById("login").style.display="none";
   document.getElementById("app").style.display="block";
   document.getElementById("who").textContent=`${ANNOT} · ${TOTAL} reads`;
+  if(DATASET==="pause"){
+    ["newLF","newRF","newORI","rmLast","mergeT"].forEach(id=>document.getElementById(id).style.display="none");
+    document.getElementById("newPause").style.display="";
+  }
   start();
 }
 document.getElementById("go").onclick=tryLogin;
@@ -224,7 +232,7 @@ function saveDecision(rid){
   saveLocal();
   if(!db) return;
   const v=dec[rid];
-  const nfeat=(v.forks?v.forks.length:0)+((v.ori_edited&&v.origins)?v.origins.length:0);
+  const nfeat=(v.forks?v.forks.length:0)+(v.pauses?v.pauses.length:0)+((v.ori_edited&&v.origins&&!v.pauses)?v.origins.length:0);
   db.collection("decisions").doc(`${ANNOT}__${rid}`)
     .set({...v,batchKey:`${ANNOT}_${curBatch}`,batch:curBatch,nfeat,ver:2,ts:Date.now()})
     .catch(e=>console.warn("cloud save failed",e));
@@ -279,6 +287,16 @@ let xr=[0,1], ymax=1;
 
 function renderHuman(){
   const r=read(),hs=[];
+  if(r.dataset==="pause"){                         // reference: fork context + detected pause sites (purple)
+    (r.ref_forks||[]).forEach(f=>band(hs,f.start,f.end,COL[clsOf(f.kind)],false));
+    (r.pauses||[]).forEach(p=>hs.push({type:"line",xref:"x",yref:"paper",x0:kb(p.site),x1:kb(p.site),
+      y0:0,y1:1,line:{color:"#8a2be2",width:2}}));
+    Plotly.react("plotH",[sigTrace(r)],{margin:{t:20,r:8,b:8,l:44},
+      yaxis:{range:[0,ymax],title:"BrdU"},xaxis:{range:xr,showticklabels:false},shapes:hs,
+      showlegend:false,title:{text:`DETECTED PAUSES (reference) — ${(r.pauses||[]).length} pause / ${(r.ref_forks||[]).length} fork`,
+        font:{size:12},x:0.01,xanchor:"left"}},{staticPlot:true,displayModeBar:false});
+    return;
+  }
   // mouse reads carry a Carrington reference (forks+origins); Arabidopsis uses r.origins + human_forks;
   // human reads carry r.human_ref (current caller annotation) as the reference track.
   const isMouse=!!r.carrington;
@@ -302,14 +320,18 @@ function renderHuman(){
 }
 function renderAI(){
   const r=read(),as=[]; cur.aiIdx=[]; cur.oriIdx=[];
-  cur.origins.forEach(o=>{cur.oriIdx.push(as.length);band(as,o.start,o.end,ORI,true,"solid");});
+  const pause=r.dataset==="pause", ocol=pause?"#8a2be2":ORI;
+  if(pause)(r.ref_forks||[]).forEach(f=>band(as,f.start,f.end,COL[clsOf(f.kind)],false));  // fork context (read-only)
+  cur.origins.forEach(o=>{cur.oriIdx.push(as.length);band(as,o.start,o.end,ocol,true,"solid");});
   cur.forks.forEach(f=>{cur.aiIdx.push(as.length);
     band(as,f.start,f.end,COL[f.cls],true,f.human?"solid":(f.orphan?"dashdot":"dot"));});
+  const titleText=pause
+    ? `PAUSES — ✎ EDIT here · ${cur.origins.length} pause${cur.origins.length===1?"":"s"} (drag / ＋pause / ✕)`
+    : `${r.ai_label?r.ai_label:r.dataset==="human"?"FORT-A v1.2":(r.dataset==="arablong"?"FORT-A v1.2 (tiled)":(r.carrington?"FORK-H":"AI"))} prediction — ✎ EDIT here · `
+        +`${cur.forks.length} fork${cur.forks.length===1?"":"s"} / ${cur.origins.length} ori (green)`;
   Plotly.react("plotA",[sigTrace(r)],{margin:{t:20,r:8,b:8,l:44},
     yaxis:{range:[0,ymax],title:"BrdU"},xaxis:{range:xr,showticklabels:false},shapes:as,
-    showlegend:false,title:{text:`${r.ai_label?r.ai_label:r.dataset==="human"?"FORT-A v1.2":(r.dataset==="arablong"?"FORT-A v1.2 (tiled)":(r.carrington?"FORK-H":"AI"))} prediction — ✎ EDIT here · `
-        +`${cur.forks.length} fork${cur.forks.length===1?"":"s"} / ${cur.origins.length} ori (green)`,
-      font:{size:12},x:0.01,xanchor:"left"}},
+    showlegend:false,title:{text:titleText,font:{size:12},x:0.01,xanchor:"left"}},
     {editable:false,edits:{shapePosition:true},displayModeBar:false});
   if(!bound){bound=true;
     document.getElementById("plotA").on("plotly_relayout",ev=>{
@@ -367,7 +389,8 @@ function renderChips(){
     x.style.cssText="cursor:pointer;color:#c00"; x.onclick=onDel;
     s.appendChild(x); el.appendChild(s);
   };
-  cur.origins.forEach((o,k)=>mk(`ORI ${(o.start/1000).toFixed(1)}–${(o.end/1000).toFixed(1)}`,ORI,
+  const pause=read().dataset==="pause";
+  cur.origins.forEach((o,k)=>mk(`${pause?"PAUSE":"ORI"} ${(o.start/1000).toFixed(1)}–${(o.end/1000).toFixed(1)}`,pause?"#8a2be2":ORI,
     ()=>{cur.origins.splice(k,1);cur.oriEdited=true;renderAI();renderChips();}));
   cur.forks.forEach((f,k)=>mk(`${f.cls===1?"LF":"RF"} ${(f.start/1000).toFixed(1)}–${(f.end/1000).toFixed(1)}`,
     COL[f.cls],()=>{cur.forks.splice(k,1);renderAI();renderChips();}));
@@ -382,6 +405,17 @@ function render(){
   rb.style.cssText=`padding:2px 9px;border-radius:10px;font-size:12px;font-weight:600;`
     +`color:#fff;background:${REGCOL[reg]||"#999"}`;
   const d=dec[r.read_id];
+  if(r.dataset==="pause"){                         // PAUSE task: reuse the editable origin track as the pause track
+    cur.match=[]; cur.forks=[]; cur.orig=[];
+    cur.origins=(d&&d.pauses)?d.pauses.map(p=>({start:p.start,end:p.end}))
+               :(d&&d.origins)?JSON.parse(JSON.stringify(d.origins))
+               :(r.pauses||[]).map(p=>({start:p.start,end:p.end}));
+    cur.oriEdited=d?!!d.ori_edited:false;
+    renderHuman(); renderAI(); renderProb(); renderChips(); updateStatus();
+    document.getElementById("plotFA").style.display="none";
+    document.getElementById("plotFAP").style.display="none";
+    return;
+  }
   // every fork is editable/removable now: matched-human forks first, then AI proposals
   const dflt=r.ai_forks.map(f=>({cls:f.cls,start:f.start,end:f.end,
                                  orphan:!!f.orphan, human:f.new===false}));
@@ -403,6 +437,8 @@ function newFork(cls){const c=(xr[0]+xr[1])/2*1000;
   cur.forks.push({cls,start:Math.round(c-2500),end:Math.round(c+2500),orphan:false});renderAI();renderChips();}
 function newOri(){const c=(xr[0]+xr[1])/2*1000;
   cur.origins.push({start:Math.round(c-750),end:Math.round(c+750)});cur.oriEdited=true;renderAI();renderChips();}
+function newPause(){const c=(xr[0]+xr[1])/2*1000;
+  cur.origins.push({start:Math.round(c-500),end:Math.round(c+500)});cur.oriEdited=true;renderAI();renderChips();}
 function rmLast(){cur.forks.pop();renderAI();renderChips();}
 // merge same-class events (forks by cls, origins) that touch / are within GAP -> one span
 function mergeTouching(){
@@ -429,6 +465,15 @@ function mergeTouching(){
 
 function decide(kind){
   const r=read();
+  if(r.dataset==="pause"){                         // save curated pauses (center = site)
+    const pauses=cur.origins.map(o=>({start:o.start,end:o.end,site:Math.round((o.start+o.end)/2)}));
+    const base={read_id:r.read_id,annotator:ANNOT,chrom:r.chrom,sample:r.sample||"",
+      task:"pause",forks:[],ori_edited:!!cur.oriEdited};
+    if(kind==="reject") dec[r.read_id]={...base,decision:"reject",pauses:[]};
+    else if(kind==="modify") dec[r.read_id]={...base,decision:"modify",pauses};
+    else dec[r.read_id]={...base,decision:"accept",pauses};
+    saveDecision(r.read_id); next(); return;
+  }
   const base={read_id:r.read_id,annotator:ANNOT,chrom:r.chrom,
     origins:cur.origins,ori_edited:!!cur.oriEdited};
   if(kind==="reject") dec[r.read_id]={...base,decision:"reject",forks:[]};
@@ -450,7 +495,7 @@ async function prev(){ if(gi>0) await goto(gi-1); }
 
 accept.onclick=()=>decide("accept");modify.onclick=()=>decide("modify");reject.onclick=()=>decide("reject");
 newLF.onclick=()=>newFork(1);newRF.onclick=()=>newFork(2);newORI.onclick=newOri;rmLast.onclick=rmLast;
-mergeT.onclick=mergeTouching;
+mergeT.onclick=mergeTouching;document.getElementById("newPause").onclick=newPause;
 document.getElementById("next").onclick=next;document.getElementById("prev").onclick=prev;
 document.onkeydown=e=>{if(document.getElementById("login").style.display==="none"){
   const k=e.key;
